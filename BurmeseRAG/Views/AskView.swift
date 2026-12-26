@@ -16,13 +16,19 @@ struct AskView: View {
         NavigationStack {
             List {
                 if model.exchanges.isEmpty {
-                    ContentUnavailableView(
-                        "Ask your documents",
-                        systemImage: "text.magnifyingglass",
-                        description: Text(model.documents.isEmpty ? "First add a document in the Documents tab."
-                                          : model.isReady ? "Ask in Burmese or English."
-                                          : model.offline ? "Download the offline model in Settings."
-                                          : "Add your API key and pick a model in Settings."))
+                    Section {
+                        ContentUnavailableView(
+                            "Ask your documents",
+                            systemImage: "text.magnifyingglass",
+                            description: Text(model.documents.isEmpty ? "Start with the sample below, or add a file in the Documents tab."
+                                              : model.isReady ? "Ask in Burmese or English."
+                                              : model.offline ? "Download the offline model below."
+                                              : "No API key? Use “On this iPhone” below, or add your API key in Settings."))
+                    }
+                    if !model.isReady || model.documents.isEmpty {
+                        if model.documents.isEmpty || !model.offline { GettingStartedSection() }
+                        if model.offline { OfflineModelSection() }
+                    }
                 }
                 ForEach(model.exchanges) { exchange in
                     Section(exchange.question) {

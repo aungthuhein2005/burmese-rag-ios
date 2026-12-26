@@ -7,6 +7,9 @@ struct SettingsView: View {
     @State private var models: [String] = []
     @State private var loading = false
 
+    private static let privacyPolicyURL = URL(string: "https://burmese-rag-ios.vercel.app/privacy")!
+    private static let supportURL = URL(string: "https://burmese-rag-ios.vercel.app/support")!
+
     var body: some View {
         @Bindable var model = model
         NavigationStack {
@@ -58,6 +61,16 @@ struct SettingsView: View {
                         .pickerStyle(.navigationLink)
                     }
                 }
+                }
+                Section {
+                    Link(destination: Self.privacyPolicyURL) {
+                        Label("Privacy Policy", systemImage: "hand.raised")
+                    }
+                    Link(destination: Self.supportURL) {
+                        Label("Support", systemImage: "questionmark.circle")
+                    }
+                } header: {
+                    Text("Privacy & Support")
                 }
             }
             .navigationTitle("Settings")
