@@ -16,7 +16,7 @@ public enum Segmenter {
     private static let sentenceEnd = try! NSRegularExpression(pattern: "(?<=[\\u104B!?])\\s*|\\n+")
     private static let afterComma = try! NSRegularExpression(pattern: "(?<=\\u104A)")
     private static let punctuation: Set<String> = Set(
-        ["\u{104A}", "\u{104B}", "!", "?", ".", ",", ";", ":", "(", ")", "[", "]", "{", "}",
+        ["\u{104A}", "\u{104B}", "\u{104C}", "\u{104D}", "\u{104F}", "!", "?", ".", ",", ";", ":", "(", ")", "[", "]", "{", "}",
          "\"", "'", "\u{00AB}", "\u{00BB}", "\u{201C}", "\u{201D}", "\u{2018}", "\u{2019}", "-", "\u{2013}", "\u{2014}"])
 
     private static func split(_ text: String, _ regex: NSRegularExpression) -> [String] {
