@@ -53,6 +53,11 @@ final class CoreTests: XCTestCase {
         XCTAssertTrue(Retriever.search("zebra", in: [food, river]).isEmpty)
     }
 
+    func testEnglishQuestionsAskForEnglish() {
+        XCTAssertTrue(Prompt.user(question: "When?", passages: []).contains("answer in English"))
+        XCTAssertFalse(Prompt.user(question: "ဘယ်တော့လဲ", passages: []).contains("answer in English"))
+    }
+
     func testRequests() throws {
         let claude = LLMClient(provider: .claude, baseURL: Provider.claude.defaultBaseURL, apiKey: "k")
         let request = try claude.chatRequest(model: "m", system: "s", user: "u")
