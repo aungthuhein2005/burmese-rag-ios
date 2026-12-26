@@ -96,6 +96,25 @@ final class CoreTests: XCTestCase {
         XCTAssertLessThan(english.myanmarPercent, 35)
     }
 
+    func testWinEncodedPdfTextIsUnreadableAndExcludedFromSearch() {
+        let garbled = """
+        vdkufajymwm[m r½dk;bl;As? olYpum;u ]wpfyGJwpfrf; awGUMuao;wmaygh} \
+        qdkwJh t"dyÜm,frsKd; jzpfaew,f? owdawmhxm,&r,fAsKdU}} [k uREkfyfu \
+        ajymvdkuf&m . . . ]]rpdk;&drfygeJYtdkifyD? udkqdwfzGm;vdkvlrsKd;[m awmxJu
+        """
+        let name = "ဆားပုလင်းနှင်းမောင်နှင့်_မမင်းဖြူမှန်မှန်ပြော.pdf"
+        XCTAssertTrue(TextQuality.looksLikeLegacyAsciiMyanmar(garbled))
+        XCTAssertEqual(TextQuality.assess(garbled, name: name), .unreadable)
+        XCTAssertEqual(TextQuality.assess(garbled, name: "story.pdf"), .unreadable)
+        XCTAssertFalse(TextQuality.looksLikeLegacyAsciiMyanmar(
+            "The river is the longest river in the country and people live beside it."))
+
+        let document = Document(id: UUID(), name: name, passages: [garbled], myanmarRatio: 0, quality: .good)
+        XCTAssertTrue(document.readablePassages.isEmpty)
+        XCTAssertTrue(Retriever.search("ဆားပုလင်း", in: [document.reassessed()]).isEmpty)
+        XCTAssertTrue(Retriever.noMatchMessage(in: [document.reassessed()]).contains("Unreadable passages"))
+    }
+
     func testLegacyDocumentDecoding() throws {
         let json = """
         [{"id":"00000000-0000-0000-0000-000000000001","name":"Sample","passages":["ပုဂံကို ထည့်သွင်းခဲ့သည်။"]}]
@@ -104,6 +123,34 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(documents.first?.name, "Sample")
         XCTAssertEqual(documents.first?.passages.count, 1)
         XCTAssertGreaterThan(documents.first?.myanmarRatio ?? 0, 0.5)
+        XCTAssertEqual(documents.first?.quality, .good)
+    }
+
+    func testSavedUnreadableDocumentIsReassessedOnDecode() throws {
+        let json = """
+        [{"id":"00000000-0000-0000-0000-000000000002","name":"ဆားပုလင်းနှင်းမောင်နှင့်_မမင်းဖြူမှန်မှန်ပြော.pdf","passages":["vdkufajymwm[m r½dk;bl;As? olYpum;u ]wpfyGJwpfrf; awGUMuao;wmaygh} qdkwJh tdyÜm,frsKd; jzpfaew,f?"],"myanmarRatio":0.9,"quality":"good"}]
+        """
+        let documents = try JSONDecoder().decode([Document].self, from: Data(json.utf8))
+        XCTAssertEqual(documents.first?.quality, .unreadable)
+        XCTAssertEqual(documents.first?.myanmarRatio ?? 1, 0, accuracy: 0.001)
+        XCTAssertTrue(documents.first?.readablePassages.isEmpty ?? false)
+    }
+
+    func testPassagePreviewKeepsBurmeseBoundaries() {
+        let text = "ဆားပုလင်းနှင်းမောင်နှင့် မမင်းဖြူတို့သည် တစ်ဦးကိုတစ်ဦး မှန်မှန်ပြောကြသည်။ ဆားပုလင်းသည် ဇာတ်ကောင်တစ်ဦး ဖြစ်သည်။ နောက်ထပ် စာကြောင်းများလည်း ပါသည်။"
+        XCTAssertTrue(PassagePreview.needsExpansion(text, limit: 8))
+        let preview = PassagePreview.collapsed(text, limit: 8)
+        XCTAssertTrue(preview.hasSuffix("…"), preview)
+        XCTAssertFalse(preview.contains("\u{FFFD}"))
+        let body = String(preview.dropLast())
+        XCTAssertTrue(text.hasPrefix(body), preview)
+        XCTAssertEqual(scalars(Segmenter.syllables(body)), scalars(Array(Segmenter.syllables(text).prefix(8))))
+        XCTAssertEqual(PassagePreview.collapsed("တိုတောင်းသော စာ"), "တိုတောင်းသော စာ")
+        let kinzi = "မင်္ဂလာပါ ကမ္ဘာ နောက်ထပ် စာသား အများကြီး ပါသည်။ ဒီမှာ ဆက်ရန်။"
+        let cut = PassagePreview.collapsed(kinzi, limit: 2)
+        XCTAssertEqual(scalars(Segmenter.syllables(String(cut.dropLast()))),
+                       scalars(Array(Segmenter.syllables(kinzi).prefix(2))), cut)
+        XCTAssertFalse(cut.unicodeScalars.contains(where: { $0.value == 0xFFFD }))
     }
 
     func testFollowUpRetrievalUsesRecentTurns() {

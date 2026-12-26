@@ -31,6 +31,11 @@ public enum Segmenter {
         return parts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
     }
 
+    static func syllableStartMatches(in piece: String) -> [NSTextCheckingResult] {
+        let ns = piece as NSString
+        return syllableStart.matches(in: piece, range: NSRange(location: 0, length: ns.length))
+    }
+
     public static func syllables(_ text: String) -> [String] {
         var out: [String] = []
         for piece in text.components(separatedBy: .whitespacesAndNewlines) where !piece.isEmpty {

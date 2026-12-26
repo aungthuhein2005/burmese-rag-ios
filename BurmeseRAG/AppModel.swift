@@ -34,8 +34,10 @@ final class AppModel {
         provider = Provider(rawValue: UserDefaults.standard.string(forKey: "provider") ?? "") ?? .openAI
         offline = UserDefaults.standard.bool(forKey: "offline")
         loadProvider()
+        var loadedDocuments: [Document] = []
         if let data = try? Data(contentsOf: libraryURL) {
-            documents = (try? JSONDecoder().decode([Document].self, from: data)) ?? []
+            loadedDocuments = (try? JSONDecoder().decode([Document].self, from: data)) ?? []
+            documents = loadedDocuments.map { $0.reassessed() }
         }
         threads = ChatStore.load(from: chatsURL)
         if let saved = defaults.string(forKey: "activeThreadID"), let id = UUID(uuidString: saved),
@@ -44,6 +46,7 @@ final class AppModel {
         } else {
             activeThreadID = ChatStore.sortedNewestFirst(threads).first?.id
         }
+        if documents != loadedDocuments { persist() }
     }
 
     private func loadProvider() {
