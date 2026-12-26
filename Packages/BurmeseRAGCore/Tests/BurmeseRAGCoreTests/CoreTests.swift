@@ -53,6 +53,96 @@ final class CoreTests: XCTestCase {
         XCTAssertTrue(Retriever.search("zebra", in: [food, river]).isEmpty)
     }
 
+    func testSaltBottleQueryRanksBurmeseDocumentAndRejectsSample() {
+        let sampleText = "ဧရာဝတီမြစ်သည် မြန်မာနိုင်ငံ၏ အရှည်ဆုံး မြစ်ဖြစ်သည်။ ပုဂံကို ၂၀၁၉ ခုနှစ်တွင် ကမ္ဘာ့အမွေအနှစ်စာရင်းသို့ ထည့်သွင်းခဲ့သည်။"
+        let sample = Retriever.makeDocument(name: "Sample", text: sampleText)!
+        let storyName = "ဆားပုလင်းနှင်းမောင်နှင့်_မမင်းဖြူမှန်မှန်ပြော.pdf"
+        let story = Retriever.makeDocument(
+            name: storyName,
+            text: "ဆားပုလင်းနှင်းမောင်နှင့် မမင်းဖြူတို့သည် တစ်ဦးကိုတစ်ဦး မှန်မှန်ပြောကြသည်။ ဆားပုလင်းသည် ဇာတ်ကောင်တစ်ဦး ဖြစ်သည်။")!
+        XCTAssertEqual(Retriever.search("ဆားပုလင်း", in: [sample, story]).first?.source, storyName)
+        XCTAssertTrue(Retriever.search("ဆားပုလင်း", in: [sample]).isEmpty)
+        XCTAssertFalse(Retriever.noMatchMessage(in: [sample]).contains("[1] Sample"))
+        XCTAssertTrue(Retriever.noMatchMessage(in: [sample, story]).contains("Sample"))
+    }
+
+    func testTitleMatchContributesToRetrieval() {
+        let sample = Retriever.makeDocument(name: "Sample", text: "ပုဂံကို ကမ္ဘာ့အမွေအနှစ်စာရင်းသို့ ထည့်သွင်းခဲ့သည်။")!
+        let titled = Document(
+            id: UUID(),
+            name: "ဆားပုလင်းနှင်းမောင်နှင့်_မမင်းဖြူမှန်မှန်ပြော.pdf",
+            passages: ["ဤစာမျက်နှာတွင် အခြားအကြောင်းအရာသာ ပါသည်။"],
+            myanmarRatio: 0.9,
+            quality: .good)
+        XCTAssertEqual(Retriever.search("ဆားပုလင်း", in: [sample, titled]).first?.source, titled.name)
+    }
+
+    func testPDFWhitespaceRepairJoinsSplitSyllables() {
+        let broken = "ဆ ာ း ပ ု လ င ် း န ှ င ် ့"
+        let repaired = TextRepair.repairExtractedText(broken)
+        XCTAssertFalse(repaired.contains(" "))
+        XCTAssertTrue(repaired.contains("ဆားပုလင်း"), repaired)
+        let document = Retriever.makeDocument(name: "pdf", text: "ဆ ာ း ပ ု လ င ် း သည် ဇာတ်ကောင် ဖြစ်သည်။")!
+        XCTAssertTrue(document.passages.joined().contains("ဆားပုလင်း"), document.passages.joined())
+        XCTAssertEqual(Retriever.search("ဆားပုလင်း", in: [document]).first?.source, "pdf")
+    }
+
+    func testLowQualityExtractionIsFlagged() {
+        XCTAssertEqual(TextQuality.assess("lorem ipsum dolor sit amet and more latin letters here",
+                                          name: "ဆားပုလင်း.pdf"), .unreadable)
+        XCTAssertGreaterThan(TextQuality.myanmarRatio("ဆားပုလင်းနှင်းမောင်"), 0.9)
+        let english = Retriever.makeDocument(name: "notes.txt", text: "The river is the longest river in the country and people live beside it.")!
+        XCTAssertEqual(english.quality, .lowMyanmar)
+        XCTAssertLessThan(english.myanmarPercent, 35)
+    }
+
+    func testLegacyDocumentDecoding() throws {
+        let json = """
+        [{"id":"00000000-0000-0000-0000-000000000001","name":"Sample","passages":["ပုဂံကို ထည့်သွင်းခဲ့သည်။"]}]
+        """
+        let documents = try JSONDecoder().decode([Document].self, from: Data(json.utf8))
+        XCTAssertEqual(documents.first?.name, "Sample")
+        XCTAssertEqual(documents.first?.passages.count, 1)
+        XCTAssertGreaterThan(documents.first?.myanmarRatio ?? 0, 0.5)
+    }
+
+    func testFollowUpRetrievalUsesRecentTurns() {
+        let story = Retriever.makeDocument(
+            name: "story",
+            text: "ဆားပုလင်းနှင်းမောင်သည် ဇာတ်လိုက် ဖြစ်သည်။ သူသည် မမင်းဖြူနှင့် တွေ့သည်။")!
+        let other = Retriever.makeDocument(name: "food", text: "လက်ဖက်သုပ်သည် အစားအစာ ဖြစ်သည်။")!
+        let history = [ChatTurn(question: "ဆားပုလင်းက ဘယ်သူလဲ", answer: "ဆားပုလင်းနှင်းမောင် ဖြစ်သည်။", sources: [])]
+        XCTAssertTrue(Retriever.isFollowUp("သူက ဘယ်သူလဲ"))
+        XCTAssertEqual(Retriever.search("သူက ဘယ်သူလဲ", in: [other, story], history: history).first?.source, "story")
+        let prompt = Prompt.user(question: "သူက ဘယ်သူလဲ", passages: story.passages.map { Passage(text: $0, source: story.name) },
+                                 history: history)
+        XCTAssertTrue(prompt.contains("Previous conversation:"))
+        XCTAssertTrue(prompt.contains("ဆားပုလင်းက ဘယ်သူလဲ"))
+    }
+
+    func testChatThreadPersistenceRenameAndDelete() throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "chats-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        var thread = ChatThread(title: ChatThread.title(from: "ဆားပုလင်းက ဘယ်သူလဲ"))
+        thread.turns = [ChatTurn(question: "ဆားပုလင်းက ဘယ်သူလဲ", answer: "ဇာတ်လိုက်",
+                                 sources: [Passage(text: "ဆားပုလင်း", source: "story")])]
+        try ChatStore.save([thread], to: url)
+        var loaded = ChatStore.load(from: url)
+        XCTAssertEqual(loaded.count, 1)
+        XCTAssertEqual(loaded[0].id, thread.id)
+        XCTAssertEqual(loaded[0].title, thread.title)
+        XCTAssertEqual(loaded[0].turns.first?.question, "ဆားပုလင်းက ဘယ်သူလဲ")
+        XCTAssertEqual(loaded[0].turns.first?.sources.first?.source, "story")
+
+        loaded = ChatStore.renaming(loaded, id: thread.id, title: "Salt bottle")
+        try ChatStore.save(loaded, to: url)
+        XCTAssertEqual(ChatStore.load(from: url).first?.title, "Salt bottle")
+
+        loaded = ChatStore.deleting(loaded, id: thread.id)
+        try ChatStore.save(loaded, to: url)
+        XCTAssertTrue(ChatStore.load(from: url).isEmpty)
+    }
+
     func testEnglishQuestionsAskForEnglish() {
         XCTAssertTrue(Prompt.user(question: "When?", passages: []).contains("answer in English"))
         XCTAssertFalse(Prompt.user(question: "ဘယ်တော့လဲ", passages: []).contains("answer in English"))

@@ -4,6 +4,7 @@ struct AskView: View {
     @Environment(AppModel.self) private var model
     @State private var question = ""
     @State private var askingConsent = false
+    @State private var showingHistory = false
     @State private var task: Task<Void, Never>?
     @Environment(\.scenePhase) private var scenePhase
 
@@ -54,6 +55,16 @@ struct AskView: View {
                 }
             }
             .navigationTitle("Burmese RAG")
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("History", systemImage: "clock.arrow.circlepath") { showingHistory = true }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("New Chat", systemImage: "square.and.pencil") { model.newChat() }
+                        .disabled(model.isWorking)
+                }
+            }
+            .sheet(isPresented: $showingHistory) { ChatHistoryView() }
             .safeAreaInset(edge: .bottom) {
                 HStack {
                     TextField("Your question", text: $question, axis: .vertical)
