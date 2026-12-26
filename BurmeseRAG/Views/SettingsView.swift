@@ -7,8 +7,8 @@ struct SettingsView: View {
     @State private var models: [String] = []
     @State private var loading = false
 
-    private static let privacyPolicyURL = URL(string: "https://burmese-rag-ios.vercel.app/privacy")!
-    private static let supportURL = URL(string: "https://burmese-rag-ios.vercel.app/support")!
+    private static let privacyPolicyURL = URL(string: "https://aungthuhein.vercel.app/burmese-rag/privacy")!
+    private static let supportURL = URL(string: "https://aungthuhein.vercel.app/burmese-rag/support")!
 
     var body: some View {
         @Bindable var model = model
