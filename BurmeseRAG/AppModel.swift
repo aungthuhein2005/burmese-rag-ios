@@ -1,4 +1,5 @@
 import BurmeseRAGCore
+import Foundation
 import LocalLLM
 import Observation
 
