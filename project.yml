@@ -25,6 +25,9 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     dependencies:
       - package: BurmeseRAGCore
+        product: BurmeseRAGCore
+      - package: BurmeseRAGCore
+        product: LocalLLM
     info:
       path: BurmeseRAG/Resources/Info.plist
       properties:

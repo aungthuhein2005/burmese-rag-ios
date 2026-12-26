@@ -4,6 +4,8 @@ struct AskView: View {
     @Environment(AppModel.self) private var model
     @State private var question = ""
     @State private var askingConsent = false
+    @State private var task: Task<Void, Never>?
+    @Environment(\.scenePhase) private var scenePhase
 
     private var canSend: Bool {
         model.isReady && !model.documents.isEmpty && !model.isWorking
@@ -19,6 +21,7 @@ struct AskView: View {
                         systemImage: "text.magnifyingglass",
                         description: Text(model.documents.isEmpty ? "First add a document in the Documents tab."
                                           : model.isReady ? "Ask in Burmese or English."
+                                          : model.offline ? "Download the offline model in Settings."
                                           : "Add your API key and pick a model in Settings."))
                 }
                 ForEach(model.exchanges) { exchange in
@@ -34,7 +37,15 @@ struct AskView: View {
                         }
                     }
                 }
-                if model.isWorking { ProgressView() }
+                if model.isWorking {
+                    if !model.draft.isEmpty { Text(model.draft) }
+                    HStack {
+                        ProgressView()
+                        if model.offline { Text("Answering on this iPhone…").foregroundStyle(.secondary) }
+                        Spacer()
+                        Button("Stop") { task?.cancel() }.buttonStyle(.borderless)
+                    }
+                }
             }
             .navigationTitle("Burmese RAG")
             .safeAreaInset(edge: .bottom) {
@@ -58,12 +69,14 @@ struct AskView: View {
             } message: {
                 Text("Your question and the matching parts of your documents will be sent to \(model.host) (\(model.provider.title)) using your API key, to write the answer.")
             }
+            // iOS does not allow this much work in the background.
+            .onChange(of: scenePhase) { if scenePhase == .background && model.offline { task?.cancel() } }
             .errorAlert()
         }
     }
 
     private func send() {
         let text = question
-        Task { if await model.ask(text) { question = "" } }
+        task = Task { if await model.ask(text) { question = "" } }
     }
 }

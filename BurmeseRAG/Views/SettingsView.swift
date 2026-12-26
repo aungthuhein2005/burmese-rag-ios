@@ -11,6 +11,19 @@ struct SettingsView: View {
         @Bindable var model = model
         NavigationStack {
             Form {
+                Section {
+                    Picker("Answer with", selection: $model.offline) {
+                        Text("Online (API key)").tag(false)
+                        Text("On this iPhone").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .disabled(model.isWorking)
+                } header: {
+                    Text("Answer with")
+                }
+                if model.offline {
+                    OfflineModelSection()
+                } else {
                 Section("AI service") {
                     Picker("Provider", selection: $model.provider) {
                         ForEach(Provider.allCases) { Text($0.title).tag($0) }
@@ -44,6 +57,7 @@ struct SettingsView: View {
                         }
                         .pickerStyle(.navigationLink)
                     }
+                }
                 }
             }
             .navigationTitle("Settings")

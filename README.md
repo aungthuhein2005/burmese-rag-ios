@@ -1,6 +1,6 @@
 # Burmese RAG for iPhone
 
-Ask questions about your Burmese documents, using your own API key (OpenAI, Gemini, OpenRouter, Claude or any OpenAI-compatible server).
+Ask questions about your Burmese documents, offline with a downloaded model (Gemma 4 E2B, 3.1 GB, Apache 2.0) or using your own API key (OpenAI, Gemini, OpenRouter, Claude or any OpenAI-compatible server).
 Zawgyi detection, syllable splitting and keyword search run on the phone. Only the question and the matching passages are sent to the chosen service.
 
 ## Build
@@ -15,7 +15,6 @@ Run **Actions > Release**. Needs an app with bundle ID `com.aungthuhein.burmeser
 
 ## Not yet included
 
-- Offline on-device model
 - Meaning-based (embedding) search
 - DOCX files and scanned PDFs
 

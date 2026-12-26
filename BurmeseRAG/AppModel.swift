@@ -1,4 +1,5 @@
 import BurmeseRAGCore
+import LocalLLM
 import Observation
 import PDFKit
 
@@ -15,6 +16,11 @@ final class AppModel {
     private(set) var exchanges: [Exchange] = []
     var isWorking = false
     var errorMessage: String?
+    let models = ModelStore()
+    var offline: Bool { didSet { defaults.set(offline, forKey: "offline"); if !offline { localModel = nil } } }
+    /// Text of the offline answer while it is being written.
+    private(set) var draft = ""
+    private var localModel: LocalModel?
 
     var provider: Provider { didSet { defaults.set(provider.rawValue, forKey: "provider"); loadProvider() } }
     var baseURL = "" { didSet { defaults.set(baseURL, forKey: "baseURL.\(provider.rawValue)"); apiKey = Keychain.read(keyAccount) } }
@@ -26,6 +32,7 @@ final class AppModel {
 
     init() {
         provider = Provider(rawValue: UserDefaults.standard.string(forKey: "provider") ?? "") ?? .openAI
+        offline = UserDefaults.standard.bool(forKey: "offline")
         loadProvider()
         if let data = try? Data(contentsOf: libraryURL) {
             documents = (try? JSONDecoder().decode([Document].self, from: data)) ?? []
@@ -43,8 +50,8 @@ final class AppModel {
     /// A key belongs to one server, so changing the address never sends it somewhere else.
     private var keyAccount: String { "\(provider.rawValue)@\(host)" }
     var client: LLMClient { LLMClient(provider: provider, baseURL: baseURL, apiKey: apiKey) }
-    var isReady: Bool { !apiKey.isEmpty && !modelName.isEmpty }
-    var needsConsent: Bool { !defaults.bool(forKey: "consent.\(host)") }
+    var isReady: Bool { offline ? models.state == .ready : !apiKey.isEmpty && !modelName.isEmpty }
+    var needsConsent: Bool { !offline && !defaults.bool(forKey: "consent.\(host)") }
     func grantConsent() { defaults.set(true, forKey: "consent.\(host)") }
 
     func saveKey(_ key: String) {
@@ -54,6 +61,34 @@ final class AppModel {
         } else {
             errorMessage = "Could not save the key."
         }
+    }
+
+    // MARK: Offline model
+
+    func deleteModel() {
+        localModel = nil
+        models.delete()
+    }
+
+    private func answerOffline(_ question: String, _ passages: [Passage]) async throws -> (String, [Passage]) {
+        let model: LocalModel
+        if let localModel {
+            model = localModel
+        } else {
+            let path = ModelStore.file.path
+            model = try await Task.detached { try LocalModel(path: path) }.value
+            localModel = model
+        }
+        // Drop the weakest passages until the prompt fits.
+        var used = Array(passages.prefix(4))
+        while used.count > 1, !(await model.fits(system: Prompt.system, user: Prompt.user(question: question, passages: used))) {
+            used.removeLast()
+        }
+        defer { draft = "" }
+        let answer = try await model.generate(system: Prompt.system, user: Prompt.user(question: question, passages: used)) { text in
+            Task { @MainActor [weak self] in if self?.isWorking == true { self?.draft = text } }
+        }
+        return (answer, used)
     }
 
     // MARK: Documents
@@ -111,9 +146,17 @@ final class AppModel {
             return false
         }
         do {
-            let answer = try await client.answer(model: modelName, question: question, passages: passages)
-            exchanges.append(Exchange(question: question, answer: answer, sources: passages))
+            let answer: String
+            var used = passages
+            if offline {
+                (answer, used) = try await answerOffline(question, passages)
+            } else {
+                answer = try await client.answer(model: modelName, question: question, passages: passages)
+            }
+            exchanges.append(Exchange(question: question, answer: answer, sources: used))
             return true
+        } catch is CancellationError {
+            return false
         } catch {
             errorMessage = error.localizedDescription
             return false

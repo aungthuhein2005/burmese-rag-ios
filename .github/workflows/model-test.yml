@@ -1,0 +1,16 @@
+# Downloads the real offline model (3.1 GB) and asks it two questions. Run by hand.
+name: Offline model test
+on:
+  workflow_dispatch:
+jobs:
+  answer:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and verify the model
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/gemma.gguf" "$(grep -o 'https://huggingface.co[^"]*gguf' BurmeseRAG/ModelStore.swift)"
+          echo "$(grep -o 'sha256 = "[0-9a-f]*' BurmeseRAG/ModelStore.swift | cut -d'"' -f2)  $RUNNER_TEMP/gemma.gguf" | shasum -a 256 -c
+      - name: Ask it
+        run: GEMMA_PATH="$RUNNER_TEMP/gemma.gguf" swift test --package-path Packages/BurmeseRAGCore --filter LocalModelTests
