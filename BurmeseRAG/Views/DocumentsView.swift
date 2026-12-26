@@ -1,3 +1,4 @@
+import BurmeseRAGCore
 import SwiftUI
 
 struct DocumentsView: View {
@@ -12,10 +13,23 @@ struct DocumentsView: View {
                                            description: Text("Add a PDF, text, Markdown or web page file."))
                     Button("Try a sample") { model.addSample() }
                 }
+                if let warning = model.importWarning {
+                    Section {
+                        Text(warning).foregroundStyle(.orange)
+                    }
+                }
                 ForEach(model.documents) { document in
-                    VStack(alignment: .leading) {
-                        Text(document.name)
-                        Text("\(document.passages.count) parts").font(.caption).foregroundStyle(.secondary)
+                    NavigationLink {
+                        DocumentDetailView(document: document)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(document.name)
+                            Text("\(document.passages.count) parts · \(document.myanmarPercent)% Myanmar")
+                                .font(.caption).foregroundStyle(.secondary)
+                            if document.quality != .good {
+                                Text(document.quality.title).font(.caption).foregroundStyle(.orange)
+                            }
+                        }
                     }
                 }
                 .onDelete { model.delete(at: $0) }
@@ -30,5 +44,35 @@ struct DocumentsView: View {
             }
             .errorAlert()
         }
+    }
+}
+
+struct DocumentDetailView: View {
+    let document: Document
+
+    var body: some View {
+        List {
+            Section("Extraction quality") {
+                LabeledContent("Chunks", value: "\(document.passages.count)")
+                LabeledContent("Myanmar characters", value: "\(document.myanmarPercent)%")
+                LabeledContent("Status", value: document.quality.title)
+                if let warning = document.quality.warning {
+                    Text(warning).foregroundStyle(.orange)
+                }
+            }
+            Section("First extracted passages") {
+                if document.previewPassages.isEmpty {
+                    Text("No extracted passages.").foregroundStyle(.secondary)
+                }
+                ForEach(Array(document.previewPassages.enumerated()), id: \.offset) { index, passage in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Passage \(index + 1)").font(.caption.bold()).foregroundStyle(.secondary)
+                        Text(passage).textSelection(.enabled)
+                    }
+                }
+            }
+        }
+        .navigationTitle(document.name)
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

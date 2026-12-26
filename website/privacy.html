@@ -30,7 +30,7 @@
 
         <h2>Summary</h2>
         <ul>
-          <li>Your documents are stored only on your iPhone.</li>
+          <li>Your documents and chat history are stored only on your iPhone.</li>
           <li>API keys are stored in the iOS Keychain on your iPhone and are never sent to the developer.</li>
           <li>In online mode, your question and the matching passages are sent directly to the AI provider <em>you</em> choose, only after you allow it.</li>
           <li>In offline mode (“On this iPhone”), questions and documents never leave your iPhone.</li>
@@ -48,8 +48,10 @@
           has no server and cannot see them.
         </p>
         <p>
-          Questions and answers shown in the Ask tab are kept in memory only
-          while the app is running; they are not saved by the app.
+          Questions and answers in the Ask tab are saved as chat threads in the
+          app’s private storage on your iPhone (the same on-device protection as
+          your documents). Chat history stays on your device. You can delete a
+          thread from History, or delete the app to remove every chat.
         </p>
 
         <h2>API keys</h2>
@@ -130,6 +132,11 @@
             and swipe left on a document to delete it.
           </li>
           <li>
+            <strong>Chat history:</strong> open <strong>History</strong> on the
+            Ask tab and swipe left on a thread to delete it. Deleting the app
+            also removes every saved chat.
+          </li>
+          <li>
             <strong>API keys:</strong> open <strong>Settings</strong>, choose
             the provider, and tap <strong>Remove key</strong>. Each provider
             (and custom server) keeps its own key, so remove each one you
@@ -142,7 +149,7 @@
           </li>
           <li>
             <strong>All app data:</strong> delete the Burmese RAG app from your
-            iPhone to remove its documents, settings and downloaded model.
+            iPhone to remove its documents, chat history, settings and downloaded model.
           </li>
         </ul>
 

@@ -43,7 +43,7 @@ public enum Prompt {
     - Cite the sources you used with their bracket numbers, e.g. [1] or [2][3].
     """
 
-    public static func user(question: String, passages: [Passage]) -> String {
+    public static func user(question: String, passages: [Passage], history: [ChatTurn] = []) -> String {
         let context = passages.enumerated()
             .map { "[\($0.offset + 1)] (source: \($0.element.source))\n\($0.element.text)" }
             .joined(separator: "\n\n")
@@ -51,7 +51,17 @@ public enum Prompt {
         // Small models follow the language of the context unless told otherwise right after the question.
         let burmese = asked.unicodeScalars.contains { (0x1000...0x109F).contains($0.value) }
         let reminder = burmese ? "" : "\n\nThe question is in English letters. Write your whole answer in English, translating from the context."
-        return "Context:\n\(context)\n\nQuestion: \(asked)\(reminder)"
+        let recent = ChatStore.recentTurns(history)
+        let conversation: String
+        if recent.isEmpty {
+            conversation = ""
+        } else {
+            let lines = recent.map { turn in
+                "Q: \(Normalizer.normalize(turn.question))\nA: \(turn.answer)"
+            }.joined(separator: "\n\n")
+            conversation = "Previous conversation:\n\(lines)\n\n"
+        }
+        return "\(conversation)Context:\n\(context)\n\nQuestion: \(asked)\(reminder)"
     }
 }
 
@@ -131,9 +141,9 @@ public struct LLMClient: Sendable {
         return answer
     }
 
-    public func answer(model: String, question: String, passages: [Passage]) async throws -> String {
+    public func answer(model: String, question: String, passages: [Passage], history: [ChatTurn] = []) async throws -> String {
         let request = try chatRequest(model: model, system: Prompt.system,
-                                      user: Prompt.user(question: question, passages: passages))
+                                      user: Prompt.user(question: question, passages: passages, history: history))
         return try Self.parseReply(try await send(request), provider: provider)
     }
 

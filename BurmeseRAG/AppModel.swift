@@ -1,21 +1,15 @@
 import BurmeseRAGCore
 import LocalLLM
 import Observation
-import PDFKit
-
-struct Exchange: Identifiable {
-    let id = UUID()
-    let question: String
-    let answer: String
-    let sources: [Passage]
-}
 
 @MainActor @Observable
 final class AppModel {
     private(set) var documents: [Document] = []
-    private(set) var exchanges: [Exchange] = []
+    private(set) var threads: [ChatThread] = []
+    private(set) var activeThreadID: UUID?
     var isWorking = false
     var errorMessage: String?
+    var importWarning: String?
     let models = ModelStore()
     var offline: Bool { didSet { defaults.set(offline, forKey: "offline"); if !offline { localModel = nil } } }
     /// Text of the offline answer while it is being written.
@@ -29,6 +23,11 @@ final class AppModel {
 
     private let defaults = UserDefaults.standard
     private let libraryURL = URL.applicationSupportDirectory.appending(path: "library.json")
+    private let chatsURL = URL.applicationSupportDirectory.appending(path: "chats.json")
+
+    var exchanges: [ChatTurn] { activeThread?.turns ?? [] }
+    var sortedThreads: [ChatThread] { ChatStore.sortedNewestFirst(threads) }
+    private var activeThread: ChatThread? { threads.first { $0.id == activeThreadID } }
 
     init() {
         provider = Provider(rawValue: UserDefaults.standard.string(forKey: "provider") ?? "") ?? .openAI
@@ -36,6 +35,13 @@ final class AppModel {
         loadProvider()
         if let data = try? Data(contentsOf: libraryURL) {
             documents = (try? JSONDecoder().decode([Document].self, from: data)) ?? []
+        }
+        threads = ChatStore.load(from: chatsURL)
+        if let saved = defaults.string(forKey: "activeThreadID"), let id = UUID(uuidString: saved),
+           threads.contains(where: { $0.id == id }) {
+            activeThreadID = id
+        } else {
+            activeThreadID = ChatStore.sortedNewestFirst(threads).first?.id
         }
     }
 
@@ -70,7 +76,7 @@ final class AppModel {
         models.delete()
     }
 
-    private func answerOffline(_ question: String, _ passages: [Passage]) async throws -> (String, [Passage]) {
+    private func answerOffline(_ question: String, _ passages: [Passage], history: [ChatTurn]) async throws -> (String, [Passage]) {
         let model: LocalModel
         if let localModel {
             model = localModel
@@ -81,11 +87,15 @@ final class AppModel {
         }
         // Drop the weakest passages until the prompt fits.
         var used = Array(passages.prefix(4))
-        while used.count > 1, !(await model.fits(system: Prompt.system, user: Prompt.user(question: question, passages: used))) {
+        var recent = ChatStore.recentTurns(history)
+        while used.count > 1, !(await model.fits(system: Prompt.system, user: Prompt.user(question: question, passages: used, history: recent))) {
             used.removeLast()
         }
+        while !recent.isEmpty, !(await model.fits(system: Prompt.system, user: Prompt.user(question: question, passages: used, history: recent))) {
+            recent.removeFirst()
+        }
         defer { draft = "" }
-        let answer = try await model.generate(system: Prompt.system, user: Prompt.user(question: question, passages: used)) { text in
+        let answer = try await model.generate(system: Prompt.system, user: Prompt.user(question: question, passages: used, history: recent)) { text in
             Task { @MainActor [weak self] in if self?.isWorking == true { self?.draft = text } }
         }
         return (answer, used)
@@ -96,6 +106,7 @@ final class AppModel {
     func importFile(_ url: URL) async {
         isWorking = true
         defer { isWorking = false }
+        importWarning = nil
         let name = url.lastPathComponent
         let document = await Task.detached { () -> Document? in
             let scoped = url.startAccessingSecurityScopedResource()
@@ -106,6 +117,9 @@ final class AppModel {
         if let document {
             documents.append(document)
             persist()
+            if let warning = document.quality.warning {
+                importWarning = "\(document.name): \(warning) Myanmar characters: \(document.myanmarPercent)%."
+            }
         } else {
             errorMessage = "No readable text in \(name). Scanned pages are not supported yet."
         }
@@ -133,6 +147,66 @@ final class AppModel {
         }
     }
 
+    // MARK: Chats
+
+    func newChat() {
+        if let current = activeThread, current.turns.isEmpty { return }
+        let thread = ChatThread(title: "New chat")
+        threads.append(thread)
+        activeThreadID = thread.id
+        persistChats()
+    }
+
+    func selectThread(_ id: UUID) {
+        guard threads.contains(where: { $0.id == id }) else { return }
+        activeThreadID = id
+        defaults.set(id.uuidString, forKey: "activeThreadID")
+    }
+
+    func renameThread(_ id: UUID, title: String) {
+        threads = ChatStore.renaming(threads, id: id, title: title)
+        persistChats()
+    }
+
+    func deleteThread(_ id: UUID) {
+        threads = ChatStore.deleting(threads, id: id)
+        if activeThreadID == id {
+            activeThreadID = ChatStore.sortedNewestFirst(threads).first?.id
+        }
+        persistChats()
+    }
+
+    func deleteThreads(at offsets: IndexSet) {
+        let ordered = sortedThreads
+        for index in offsets { deleteThread(ordered[index].id) }
+    }
+
+    private func persistChats() {
+        do {
+            try ChatStore.save(threads, to: chatsURL)
+            if let activeThreadID {
+                defaults.set(activeThreadID.uuidString, forKey: "activeThreadID")
+            } else {
+                defaults.removeObject(forKey: "activeThreadID")
+            }
+        } catch {
+            errorMessage = "Could not save your chats."
+        }
+    }
+
+    private func ensureThread(for question: String) -> Int {
+        if let activeThreadID, let index = threads.firstIndex(where: { $0.id == activeThreadID }) {
+            if threads[index].turns.isEmpty {
+                threads[index].title = ChatThread.title(from: question)
+            }
+            return index
+        }
+        let thread = ChatThread(title: ChatThread.title(from: question))
+        threads.append(thread)
+        activeThreadID = thread.id
+        return threads.count - 1
+    }
+
     // MARK: Asking
 
     /// Returns true when the question was answered, so the caller can clear the field.
@@ -140,20 +214,24 @@ final class AppModel {
         isWorking = true
         defer { isWorking = false }
         let documents = documents
-        let passages = await Task.detached { Retriever.search(question, in: documents) }.value
+        let history = ChatStore.recentTurns(exchanges)
+        let passages = await Task.detached { Retriever.search(question, in: documents, history: history) }.value
         guard !passages.isEmpty else {
-            errorMessage = "Nothing in your documents matches this question. Try other words."
+            errorMessage = Retriever.noMatchMessage(in: documents)
             return false
         }
         do {
             let answer: String
             var used = passages
             if offline {
-                (answer, used) = try await answerOffline(question, passages)
+                (answer, used) = try await answerOffline(question, passages, history: history)
             } else {
-                answer = try await client.answer(model: modelName, question: question, passages: passages)
+                answer = try await client.answer(model: modelName, question: question, passages: passages, history: history)
             }
-            exchanges.append(Exchange(question: question, answer: answer, sources: used))
+            let index = ensureThread(for: question)
+            threads[index].turns.append(ChatTurn(question: question, answer: answer, sources: used))
+            threads[index].updatedAt = Date()
+            persistChats()
             return true
         } catch is CancellationError {
             return false
@@ -163,3 +241,4 @@ final class AppModel {
         }
     }
 }
+
