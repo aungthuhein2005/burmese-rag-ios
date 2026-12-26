@@ -3,6 +3,11 @@ import Foundation
 public struct Passage: Codable, Equatable, Sendable {
     public let text: String
     public let source: String
+
+    public init(text: String, source: String) {
+        self.text = text
+        self.source = source
+    }
 }
 
 public struct Document: Codable, Identifiable, Equatable, Sendable {
