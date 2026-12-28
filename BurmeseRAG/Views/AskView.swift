@@ -1,3 +1,4 @@
+import BurmeseRAGCore
 import SwiftUI
 
 struct AskView: View {
@@ -6,6 +7,7 @@ struct AskView: View {
     @State private var askingConsent = false
     @State private var showingHistory = false
     @State private var task: Task<Void, Never>?
+    @FocusState private var questionFocused: Bool
     @Environment(\.scenePhase) private var scenePhase
 
     private var canSend: Bool {
@@ -36,10 +38,7 @@ struct AskView: View {
                         Text(exchange.answer).textSelection(.enabled)
                         DisclosureGroup("Sources") {
                             ForEach(Array(exchange.sources.enumerated()), id: \.offset) { index, passage in
-                                VStack(alignment: .leading) {
-                                    Text("[\(index + 1)] \(passage.source)").font(.caption.bold())
-                                    Text(passage.text).font(.caption)
-                                }
+                                SourcePassageView(index: index, passage: passage)
                             }
                         }
                     }
@@ -54,6 +53,8 @@ struct AskView: View {
                     }
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
+            .simultaneousGesture(TapGesture().onEnded { dismissKeyboard() })
             .navigationTitle("Burmese RAG")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -70,7 +71,9 @@ struct AskView: View {
                     TextField("Your question", text: $question, axis: .vertical)
                         .textFieldStyle(.roundedBorder)
                         .lineLimit(1...4)
+                        .focused($questionFocused)
                     Button("Send", systemImage: "arrow.up.circle.fill") {
+                        dismissKeyboard()
                         if model.needsConsent { askingConsent = true } else { send() }
                     }
                     .labelStyle(.iconOnly)
@@ -88,12 +91,45 @@ struct AskView: View {
             }
             // iOS does not allow this much work in the background.
             .onChange(of: scenePhase) { if scenePhase == .background && model.offline { task?.cancel() } }
+            .onChange(of: model.isWorking) { _, working in
+                if working { dismissKeyboard() }
+            }
             .errorAlert()
         }
     }
 
     private func send() {
+        dismissKeyboard()
         let text = question
         task = Task { if await model.ask(text) { question = "" } }
+    }
+
+    private func dismissKeyboard() {
+        questionFocused = false
+    }
+}
+
+private struct SourcePassageView: View {
+    let index: Int
+    let passage: Passage
+    @State private var expanded = false
+
+    var body: some View {
+        let quality = TextQuality.assess(passage.text, name: passage.source)
+        VStack(alignment: .leading, spacing: 6) {
+            Text("[\(index + 1)] \(passage.source)").font(.caption.bold())
+            if quality != .good, let warning = quality.warning {
+                Text(warning).font(.caption2).foregroundStyle(.orange)
+            }
+            Text(expanded ? passage.text : PassagePreview.collapsed(passage.text))
+                .font(.caption)
+                .lineLimit(expanded ? nil : 3)
+                .textSelection(.enabled)
+            if PassagePreview.needsExpansion(passage.text) {
+                Button(expanded ? "Show less" : "Show more") { expanded.toggle() }
+                    .font(.caption)
+                    .buttonStyle(.borderless)
+            }
+        }
     }
 }

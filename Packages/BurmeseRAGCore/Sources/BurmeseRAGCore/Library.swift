@@ -31,13 +31,24 @@ public struct Document: Codable, Identifiable, Equatable, Sendable {
         name = try container.decode(String.self, forKey: .name)
         passages = try container.decode([String].self, forKey: .passages)
         let joined = passages.joined(separator: "\n")
-        myanmarRatio = try container.decodeIfPresent(Double.self, forKey: .myanmarRatio) ?? TextQuality.myanmarRatio(joined)
-        quality = try container.decodeIfPresent(ExtractionQuality.self, forKey: .quality)
-            ?? TextQuality.assess(joined, name: name)
+        // Always re-score saved libraries so older imports pick up quality fixes.
+        myanmarRatio = TextQuality.myanmarRatio(joined)
+        quality = TextQuality.assess(joined, name: name)
     }
 
     public var previewPassages: [String] { Array(passages.prefix(5)) }
     public var myanmarPercent: Int { Int((myanmarRatio * 100).rounded()) }
+
+    public var readablePassages: [String] {
+        passages.filter { TextQuality.assess($0, name: name) != .unreadable }
+    }
+
+    public func reassessed() -> Document {
+        let joined = passages.joined(separator: "\n")
+        return Document(id: id, name: name, passages: passages,
+                        myanmarRatio: TextQuality.myanmarRatio(joined),
+                        quality: TextQuality.assess(joined, name: name))
+    }
 }
 
 public struct BM25: Sendable {
@@ -95,7 +106,7 @@ public enum Retriever {
 
         let indexed = documents.flatMap { doc -> [(Passage, String, String)] in
             let title = searchableTitle(doc.name)
-            return doc.passages.map { (Passage(text: $0, source: doc.name), $0, title) }
+            return doc.readablePassages.map { (Passage(text: $0, source: doc.name), $0, title) }
         }
         guard !indexed.isEmpty else { return [] }
 
@@ -161,6 +172,11 @@ public enum Retriever {
         if !weak.isEmpty {
             let listed = weak.map(\.name).joined(separator: ", ")
             message += " \(listed) looks like it has low-quality extracted text. Open it in Documents to preview the extracted passages."
+        }
+        let unreadable = documents.filter { $0.quality == .unreadable || $0.readablePassages.isEmpty }
+        if !unreadable.isEmpty {
+            let listed = unreadable.map(\.name).joined(separator: ", ")
+            message += " Unreadable passages from \(listed) were left out of search."
         }
         return message
     }

@@ -19,7 +19,7 @@ public enum ExtractionQuality: String, Codable, Sendable {
         case .lowMyanmar:
             "This file is mostly non-Myanmar text. Search may miss Burmese questions if the PDF used a legacy font encoding."
         case .unreadable:
-            "Extracted text looks unreadable. This often happens with scanned image PDFs or legacy non-Unicode Myanmar fonts."
+            "Extracted text looks unreadable. This often happens with scanned PDFs or legacy Myanmar fonts that store Burmese as Latin letters."
         }
     }
 }
@@ -120,8 +120,43 @@ public enum TextQuality {
 
         let ratio = counted == 0 ? 0 : Double(myanmar) / Double(counted)
         let nameLooksBurmese = name.unicodeScalars.contains(where: TextRepair.isMyanmar)
+        if looksLikeLegacyAsciiMyanmar(trimmed) { return .unreadable }
         if nameLooksBurmese && ratio < 0.2 { return .unreadable }
         if ratio < 0.35 { return .lowMyanmar }
         return .good
+    }
+
+    /// Win / Win Innwa / similar fonts store Burmese as Latin keys, so PDFKit extracts
+    /// strings such as `vdkufajymwm[m r½dk;bl;As?`. Zawgyi conversion never sees them
+    /// because there are no Myanmar code points.
+    public static func looksLikeLegacyAsciiMyanmar(_ text: String) -> Bool {
+        var counted = 0
+        var myanmar = 0
+        var letters = 0
+        var gluedMarks = 0
+        var latin1 = 0
+        var previousLetter = false
+        for scalar in text.unicodeScalars {
+            if CharacterSet.whitespacesAndNewlines.contains(scalar) {
+                previousLetter = false
+                continue
+            }
+            counted += 1
+            if TextRepair.isMyanmar(scalar) { myanmar += 1 }
+            let value = scalar.value
+            let isAsciiLetter = (0x41...0x5A).contains(value) || (0x61...0x7A).contains(value)
+            if isAsciiLetter { letters += 1 }
+            if previousLetter && (scalar == ";" || scalar == "[" || scalar == "]" || scalar == "{" || scalar == "}") {
+                gluedMarks += 1
+            }
+            if (0x80...0xFF).contains(value) { latin1 += 1 }
+            previousLetter = isAsciiLetter
+        }
+        guard counted >= 24 else { return false }
+        let myanmarRatio = Double(myanmar) / Double(counted)
+        let letterRatio = Double(letters) / Double(counted)
+        guard myanmarRatio < 0.15, letterRatio > 0.45 else { return false }
+        let gluedRatio = Double(gluedMarks) / Double(counted)
+        return gluedRatio >= 0.02 || (latin1 >= 2 && gluedMarks >= 2)
     }
 }
