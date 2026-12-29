@@ -35,7 +35,7 @@ struct AskView: View {
                 }
                 ForEach(model.exchanges) { exchange in
                     Section(exchange.question) {
-                        Text(exchange.answer).textSelection(.enabled)
+                        AnswerText(markdown: exchange.answer)
                         DisclosureGroup("Sources") {
                             ForEach(Array(exchange.sources.enumerated()), id: \.offset) { index, passage in
                                 SourcePassageView(index: index, passage: passage)
@@ -44,7 +44,7 @@ struct AskView: View {
                     }
                 }
                 if model.isWorking {
-                    if !model.draft.isEmpty { Text(model.draft) }
+                    if !model.draft.isEmpty { AnswerText(markdown: model.draft) }
                     HStack {
                         ProgressView()
                         if model.offline { Text("Answering on this iPhone…").foregroundStyle(.secondary) }
@@ -107,6 +107,35 @@ struct AskView: View {
     private func dismissKeyboard() {
         questionFocused = false
     }
+}
+
+/// Renders stored or streaming answer Markdown. The saved answer string is left unchanged.
+private struct AnswerText: View {
+    let markdown: String
+
+    var body: some View {
+        Text(attributedAnswer(markdown))
+            .textSelection(.enabled)
+    }
+}
+
+private func attributedAnswer(_ markdown: String) -> AttributedString {
+    let blocks = AnswerMarkdown.parse(markdown)
+    var result = AttributedString()
+    for (offset, block) in blocks.enumerated() {
+        if offset > 0 {
+            result += AttributedString(AnswerMarkdown.separator(between: blocks[offset - 1], and: block))
+        }
+        result += AttributedString(AnswerMarkdown.prefix(for: block.kind))
+        for span in block.spans {
+            var piece = AttributedString(span.text)
+            if span.isBold {
+                piece.inlinePresentationIntent = .stronglyEmphasized
+            }
+            result += piece
+        }
+    }
+    return result
 }
 
 private struct SourcePassageView: View {
