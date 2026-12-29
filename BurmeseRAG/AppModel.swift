@@ -61,8 +61,8 @@ final class AppModel {
     private var keyAccount: String { "\(provider.rawValue)@\(host)" }
     var client: LLMClient { LLMClient(provider: provider, baseURL: baseURL, apiKey: apiKey) }
     var isReady: Bool { offline ? models.state == .ready : !apiKey.isEmpty && !modelName.isEmpty }
-    var needsConsent: Bool { !offline && !defaults.bool(forKey: "consent.\(host)") }
-    func grantConsent() { defaults.set(true, forKey: "consent.\(host)") }
+    var needsConsent: Bool { !offline && !OnlineConsent.isGranted(forHost: host, in: defaults) }
+    func grantConsent() { OnlineConsent.grant(forHost: host, in: defaults) }
 
     func saveKey(_ key: String) {
         let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
