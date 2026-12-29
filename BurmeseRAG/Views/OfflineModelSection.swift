@@ -28,7 +28,7 @@ struct OfflineModelSection: View {
                     Text("This iPhone may not have enough memory for the offline model. Online answers are recommended.")
                         .foregroundStyle(.orange)
                 }
-                Text("Your documents and questions stay on this iPhone. Offline answers are slower and can be wrong. Gemma 4 by Google, Apache 2.0 license.")
+                Text("Answering offline sends nothing from your chats or documents. If you later ask an online question in the same chat, up to three recent questions and answers are sent too. Offline answers are slower and can be wrong. Gemma 4 by Google, Apache 2.0 license.")
             }
         }
         .confirmationDialog("Download 3.1 GB?", isPresented: $confirming, titleVisibility: .visible) {
