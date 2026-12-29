@@ -87,7 +87,7 @@ struct AskView: View {
                 Button("Allow") { model.grantConsent(); send() }
                 Button("Don't Allow", role: .cancel) {}
             } message: {
-                Text("Your question and the matching parts of your documents will be sent to \(model.host) (\(model.provider.title)) using your API key, to write the answer.")
+                Text("Your question and the matching parts of your documents will be sent to \(model.host) (\(model.provider.title)) using your API key, to write the answer. If this chat already has questions and answers, up to three of the most recent ones will also be sent, including any answered offline.")
             }
             // iOS does not allow this much work in the background.
             .onChange(of: scenePhase) { if scenePhase == .background && model.offline { task?.cancel() } }
